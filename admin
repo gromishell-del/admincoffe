@@ -1,0 +1,318 @@
+@page "/coffee-admin-tracker"
+@using System.Globalization
+@using System.Linq
+@using System.Threading.Tasks
+
+<div class="admin-panel">
+    <!-- 🟦 Этап 1 & 2: Header + Иерархия -->
+    <header class="panel-header">
+        <h1>☕ Админ-панель кофейни</h1>
+        <p class="subtitle">Трекер активных заказов</p>
+    </header>
+
+    <!-- 🟦 Этап 2 & 3: Панель управления + @bind + Валидация кнопки -->
+    <section class="controls-bar">
+        <div class="search-wrapper">
+            <label for="searchInput">🔍 Поиск:</label>
+            <input id="searchInput" 
+                   type="text" 
+                   @bind="SearchTerm" 
+                   placeholder="Имя клиента или напиток..." 
+                   class="form-input" />
+            <small class="hint">Оставьте пустым для показа всех заказов</small>
+        </div>
+        
+        <div class="buttons-group">
+            <button class="btn-primary @(IsSearchInvalid ? "disabled" : "")" 
+                    @onclick="ApplyFilter" 
+                    disabled="@IsSearchInvalid">
+                Применить фильтр
+            </button>
+            <button class="btn-secondary" @onclick="TriggerLoadingDemo">
+                🔄 Демо загрузки
+            </button>
+        </div>
+    </section>
+
+    <!-- 🟦 Этап 3: Условный рендеринг (Спиннер / Пусто / Сетка) -->
+    @if (IsLoading)
+    {
+        <div class="state-container">
+            <div class="spinner"></div>
+            <p>Загрузка данных заказов...</p>
+        </div>
+    }
+    else if (DisplayedOrders.Count == 0)
+    {
+        <div class="state-container empty-state">
+            <div class="empty-icon">📭</div>
+            <p>Ничего не найдено</p>
+            <small>Попробуйте изменить запрос или обновить данные</small>
+        </div>
+    }
+    else
+    {
+        <!-- 🟦 Этап 2: CSS Grid + Адаптивность -->
+        <div class="orders-grid">
+            @foreach (var order in DisplayedOrders)
+            {
+                <div class="order-card status-@order.Status.ToLower()">
+                    <div class="card-header">
+                        <span class="order-id">Заказ #@order.Id</span>
+                        <span class="order-time">@order.OrderTime.ToString("HH:mm")</span>
+                    </div>
+                    <div class="card-body">
+                        <h3>@order.CustomerName</h3>
+                        <p class="items">@order.Items</p>
+                        <p class="total">Итого: @order.Total.ToString("C", CultureInfo.CreateSpecificCulture("ru-RU"))</p>
+                        <span class="status-badge">@GetStatusText(order.Status)</span>
+                    </div>
+                    
+                    <div class="card-actions">
+                        @foreach (var status in new[] { "New", "Preparing", "Ready", "Completed" })
+                        {
+                            <button class="status-btn @(status.ToLower()) @(IsBtnDisabled(order, status) ? "disabled" : "")"
+                                    @onclick="() => ChangeOrderStatus(order.Id, status)"
+                                    disabled="@IsBtnDisabled(order, status)"
+                                    title="@GetStatusText(status)">
+                                @GetStatusText(status)
+                            </button>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+    }
+
+    <footer class="panel-footer">
+        <p>© @DateTime.Now.Year CoffeeAdmin Panel | Blazor Ready</p>
+    </footer>
+</div>
+
+<!-- 🟦 Этап 2: Стилизация (ЧБ тема, Flex/Grid, Hover/Active/Disabled, Media 375px) -->
+<style>
+    :root {
+        --bg: #f7f7f7;
+        --card-bg: #ffffff;
+        --text-main: #111111;
+        --text-sec: #555555;
+        --text-muted: #888888;
+        --border: #d4d4d4;
+        --border-focus: #000000;
+        --btn-primary: #000000;
+        --btn-primary-text: #ffffff;
+        --btn-secondary-bg: #e5e5e5;
+        --btn-secondary-text: #222222;
+        --hover-tint: #333333;
+        --disabled-bg: #f0f0f0;
+        --disabled-text: #aaaaaa;
+    }
+
+    .admin-panel {
+        font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        max-width: 1200px;
+        margin: 0 auto;
+        padding: 24px;
+        background-color: var(--bg);
+        min-height: 100vh;
+        color: var(--text-main);
+    }
+
+    .panel-header { text-align: center; margin-bottom: 2.5rem; }
+    .panel-header h1 { font-size: 2rem; margin: 0; letter-spacing: -0.5px; }
+    .panel-header .subtitle { color: var(--text-muted); margin: 0.5rem 0 0; font-size: 1rem; }
+
+    .controls-bar {
+        background: var(--card-bg);
+        padding: 1.5rem;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        display: flex;
+        gap: 1rem;
+        flex-wrap: wrap;
+        align-items: center;                /* ← выровнено по центру для симметрии */
+        margin-bottom: 2rem;
+        box-shadow: 0 2px 8px rgba(0,0,0,0.04);
+    }
+    .search-wrapper { flex: 1; min-width: 250px; }
+    .search-wrapper label { display: block; margin-bottom: 0.4rem; color: var(--text-main); font-weight: 600; font-size: 0.9rem; }
+    .form-input {
+        width: 100%; padding: 0.75rem 1rem; border: 2px solid var(--border); border-radius: 8px;
+        font-size: 1rem; background: #fff; transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    .form-input:focus { outline: none; border-color: var(--border-focus); box-shadow: 0 0 0 3px rgba(0,0,0,0.1); }
+    .hint { display: block; margin-top: 0.3rem; color: var(--text-muted); font-size: 0.8rem; }
+
+    .buttons-group { display: flex; gap: 0.75rem; }
+    .btn-primary, .btn-secondary {
+        padding: 0.75rem 1.5rem; border-radius: 8px; font-weight: 600; cursor: pointer;
+        transition: all 0.15s ease; font-size: 0.95rem;
+        flex: 1;                            /* ← одинаковый размер для симметрии */
+    }
+    .btn-primary { background: var(--btn-primary); color: var(--btn-primary-text); border: 2px solid var(--btn-primary); }
+    .btn-primary:hover:not(:disabled) { background: var(--hover-tint); transform: translateY(-1px); }
+    .btn-primary:active:not(:disabled) { transform: translateY(1px); }
+    
+    .btn-secondary { background: var(--btn-secondary-bg); color: var(--btn-secondary-text); border: 2px solid transparent; }
+    .btn-secondary:hover { background: #dcdcdc; }
+    .btn-secondary:active { transform: scale(0.98); }
+
+    .btn-primary.disabled, .btn-primary:disabled { 
+        background: var(--disabled-bg); color: var(--disabled-text); border-color: var(--border); cursor: not-allowed; 
+    }
+
+    .orders-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+        gap: 1.5rem;
+    }
+
+    .order-card {
+        background: var(--card-bg); border-radius: 12px; padding: 1.5rem;
+        border: 1px solid var(--border); border-left: 5px solid var(--text-muted);
+        transition: transform 0.2s, box-shadow 0.2s;
+    }
+    .order-card:hover { transform: translateY(-3px); box-shadow: 0 6px 12px rgba(0,0,0,0.08); }
+    .status-new { border-left-color: #111; }
+    .status-preparing { border-left-color: #555; }
+    .status-ready { border-left-color: #888; }
+    .status-completed { border-left-color: #bbb; }
+
+    .card-header { display: flex; justify-content: space-between; margin-bottom: 0.8rem; padding-bottom: 0.6rem; border-bottom: 1px dashed var(--border); }
+    .order-id { font-weight: 700; color: var(--text-main); }
+    .order-time { color: var(--text-muted); font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+    
+    .card-body h3 { margin: 0 0 0.3rem; font-size: 1.15rem; color: var(--text-main); }
+    .items { color: var(--text-sec); margin: 0.2rem 0; font-size: 0.95rem; }
+    .total { font-weight: 700; color: var(--text-main); font-size: 1.1rem; margin-top: 0.6rem; }
+    .status-badge {
+        display: inline-block; background: #eee; padding: 0.2rem 0.6rem;
+        border-radius: 99px; font-size: 0.75rem; color: var(--text-sec); margin-top: 0.4rem; font-weight: 500;
+    }
+
+    .card-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 1.2rem; }
+    .status-btn {
+        flex: 1; min-width: 80px; padding: 0.55rem; border: 1px solid var(--border); background: #fff;
+        border-radius: 6px; cursor: pointer; font-size: 0.8rem; font-weight: 500; transition: all 0.15s; color: var(--text-sec);
+    }
+    .status-btn:hover:not(:disabled) { background: #000; color: #fff; border-color: #000; }
+    .status-btn:active:not(:disabled) { transform: scale(0.97); }
+    .status-btn:disabled { background: var(--disabled-bg); color: var(--disabled-text); cursor: not-allowed; border-color: var(--border); }
+    .status-btn.completed { background: #333; color: #fff; border-color: #333; }
+
+    .state-container { text-align: center; padding: 4rem 1rem; color: var(--text-muted); background: #fff; border-radius: 12px; border: 1px solid var(--border); }
+    .spinner {
+        width: 40px; height: 40px; border: 3px solid #ddd; border-top: 3px solid #000;
+        border-radius: 50%; animation: spin 1s linear infinite; margin: 0 auto 1rem;
+    }
+    @keyframes spin { 100% { transform: rotate(360deg); } }
+
+    .empty-state .empty-icon { font-size: 2.5rem; margin-bottom: 0.5rem; filter: grayscale(1); }
+    .panel-footer { text-align: center; margin-top: 3rem; color: var(--text-muted); font-size: 0.85rem; border-top: 1px solid var(--border); padding-top: 1.5rem; }
+
+    /* 🟦 Этап 2: Адаптивность (375px) */
+    @media (max-width: 375px) {
+        .admin-panel { padding: 12px; }
+        .controls-bar { flex-direction: column; align-items: stretch; }
+        .buttons-group { flex-direction: column; }
+        .orders-grid { grid-template-columns: 1fr; }
+        .card-actions { flex-direction: column; }
+        .status-btn { min-width: 100%; }
+    }
+</style>
+
+<!-- 🟦 Этап 3: Интерактивность и Состояние (C# Logic) -->
+@code {
+    public class CoffeeOrder
+    {
+        public int Id { get; set; }
+        public string CustomerName { get; set; } = string.Empty;
+        public string Items { get; set; } = string.Empty;
+        public decimal Total { get; set; }
+        public string Status { get; set; } = "New";
+        public DateTime OrderTime { get; set; }
+    }
+
+    private List<CoffeeOrder> AllOrders { get; set; } = new();
+    private List<CoffeeOrder> DisplayedOrders { get; set; } = new();
+    private string SearchTerm { get; set; } = string.Empty;
+    
+    // Показываем загрузку при старте и по запросу
+    private bool IsLoading { get; set; } = true;
+
+    // ✅ Валидация: кнопка отключена только если введено 1 символ (неверно). Пусто = разрешено.
+    private bool IsSearchInvalid => !string.IsNullOrWhiteSpace(SearchTerm) && SearchTerm.Trim().Length < 2;
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        // Имитация первичной загрузки (1.5 сек)
+        await Task.Delay(1500);
+        
+        AllOrders = GenerateMockData();
+        DisplayedOrders = AllOrders.ToList();
+        IsLoading = false;
+    }
+
+    // 🔘 Явная демонстрация состояния загрузки для преподавателя
+    private async Task TriggerLoadingDemo()
+    {
+        IsLoading = true;
+        StateHasChanged();
+        await Task.Delay(1200);
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private void ApplyFilter()
+    {
+        if (IsSearchInvalid) return;
+
+        if (string.IsNullOrWhiteSpace(SearchTerm))
+        {
+            DisplayedOrders = AllOrders.ToList();
+        }
+        else
+        {
+            var term = SearchTerm.Trim().ToLower();
+            DisplayedOrders = AllOrders.Where(o => 
+                o.CustomerName.ToLower().Contains(term) || 
+                o.Items.ToLower().Contains(term)).ToList();
+        }
+        StateHasChanged();
+    }
+
+    private async Task ChangeOrderStatus(int orderId, string newStatus)
+    {
+        var order = AllOrders.FirstOrDefault(o => o.Id == orderId);
+        if (order != null && order.Status != "Completed")
+        {
+            order.Status = newStatus;
+            // Мгновенно обновляем отображение без сброса фильтра
+            ApplyFilter();
+        }
+    }
+
+    private bool IsBtnDisabled(CoffeeOrder order, string targetStatus)
+    {
+        // Отключаем, если заказ уже выполнен или статус совпадает с текущим
+        return order.Status == "Completed" || order.Status == targetStatus;
+    }
+
+    private string GetStatusText(string code) => code switch
+    {
+        "New" => "Новый",
+        "Preparing" => "Готовится",
+        "Ready" => "Готов",
+        "Completed" => "Выдан",
+        _ => code
+    };
+
+    private List<CoffeeOrder> GenerateMockData() => new()
+    {
+        new CoffeeOrder { Id = 101, CustomerName = "Анна Иванова", Items = "2x Капучино, 1x Круассан", Total = 650.00m, Status = "New", OrderTime = DateTime.Now.AddMinutes(-5) },
+        new CoffeeOrder { Id = 102, CustomerName = "Дмитрий Петров", Items = "1x Латте, 1x Чизкейк", Total = 520.00m, Status = "Preparing", OrderTime = DateTime.Now.AddMinutes(-12) },
+        new CoffeeOrder { Id = 103, CustomerName = "Елена Сидорова", Items = "3x Эспрессо, 2x Маффин", Total = 890.00m, Status = "Ready", OrderTime = DateTime.Now.AddMinutes(-20) },
+        new CoffeeOrder { Id = 104, CustomerName = "Максим Козлов", Items = "1x Американо", Total = 250.00m, Status = "Completed", OrderTime = DateTime.Now.AddMinutes(-45) }
+    };
+}
